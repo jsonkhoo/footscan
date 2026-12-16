@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<title>FootScan – live foot measurement</title>
+<style>
+  :root { --bg:#0d1117; --panel:rgba(18,23,31,.86); --line:rgba(255,255,255,.12); --text:#e8edf3; --muted:#8b97a6;
+          --accent:#2dd4bf; --len:#60a5fa; --wid:#fbbf24; --arch:#f472b6; --warn:#fb923c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; }
+  body.ar, body.ar #root { background:transparent; }
+  #root { position:fixed; inset:0; }
+  canvas#view, canvas#overlay { position:absolute; inset:0; width:100%; height:100%; }
+  button { font:inherit; color:var(--text); background:#1f2937; border:1px solid var(--line); border-radius:10px; padding:10px 14px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#04201c; border-color:transparent; font-weight:600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  h1 { font-size:26px; margin:0 0 4px; font-weight:650; }
+  h2 { font-size:15px; margin:18px 0 6px; font-weight:600; color:var(--muted); }
+
+  /* start screen */
+  #start { position:absolute; inset:0; overflow:auto; padding:28px 20px calc(28px + env(safe-area-inset-bottom)); }
+  #start .wrap { max-width:560px; margin:0 auto; }
+  #start p { color:var(--muted); margin:6px 0; }
+  .modes { display:grid; gap:10px; margin-top:16px; }
+  .mode { display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:2px; padding:14px 16px; }
+  .mode small { color:var(--muted); font-weight:400; }
+  .mode.primary small { color:#0b3b35; }
+  .note { font-size:13px; color:var(--warn); margin-top:4px; min-height:1em; }
+  ul.tips { margin:6px 0 0; padding-left:18px; color:var(--muted); }
+  ul.tips li { margin:3px 0; }
+
+  /* HUD */
+  #hud { position:absolute; inset:0; pointer-events:none; display:flex; flex-direction:column; justify-content:space-between;
+         padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)); }
+  #hud > * { pointer-events:auto; }
+  .topbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .chip { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13px; backdrop-filter:blur(6px); }
+  #viewChip { font-weight:600; }
+  #viewChip.top { color:var(--wid); border-color:var(--wid); }
+  #viewChip.side { color:var(--len); border-color:var(--len); }
+  #viewChip.adjust { color:var(--warn); }
+  .spacer { flex:1; }
+  #hint { margin-top:8px; align-self:center; background:var(--panel); border-radius:12px; padding:8px 14px; font-size:14px;
+          max-width:520px; text-align:center; backdrop-filter:blur(6px); border:1px solid var(--line); }
+  .bottom { display:flex; flex-direction:column; gap:8px; align-items:stretch; max-width:620px; width:100%; margin:0 auto; }
+  .cards { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px 10px 8px; position:relative;
+          transition:transform .25s cubic-bezier(.2,1.4,.4,1), border-color .2s, opacity .2s; opacity:.55; backdrop-filter:blur(6px); }
+  .card .label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  .card .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .card .val { font-size:26px; font-variant-numeric:tabular-nums; margin-top:2px; white-space:nowrap; }
+  .card .unit { font-size:13px; color:var(--muted); margin-left:3px; }
+  .card .sub { font-size:11px; color:var(--muted); min-height:1.4em; }
+  .card .bar { height:3px; background:rgba(255,255,255,.08); border-radius:3px; margin-top:6px; overflow:hidden; }
+  .card .bar i { display:block; height:100%; width:0; background:currentColor; transition:width .2s; }
+  .card.active { opacity:1; transform:translateY(-6px); box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  .card.captured .label::after { content:"✓"; color:var(--accent); margin-left:auto; font-size:13px; }
+  #card-length { color:var(--len); } #card-width { color:var(--wid); } #card-arch { color:var(--arch); }
+  #card-length.active { border-color:var(--len); } #card-width.active { border-color:var(--wid); } #card-arch.active { border-color:var(--arch); }
+  .card .val, .card .label { color:var(--text); }
+  .card .label { color:var(--muted); }
+  .controls { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 12px; display:grid; gap:6px; font-size:13px; }
+  .controls label { display:grid; grid-template-columns:150px 1fr 56px; align-items:center; gap:8px; }
+  .controls output { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
+  .controls .check { display:flex; gap:8px; align-items:center; grid-template-columns:none; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .actions { display:flex; gap:8px; align-items:center; }
+  .actions label { font-size:13px; color:var(--muted); display:flex; gap:6px; align-items:center; }
+  #dbg { position:absolute; left:10px; top:calc(90px + env(safe-area-inset-top)); width:120px; border:1px solid var(--line); border-radius:8px; display:none; }
+  [hidden] { display:none !important; }
+  @media (max-width:420px) { .card .val { font-size:21px; } .controls label { grid-template-columns:110px 1fr 48px; } }
+</style>
+</head>
+<body>
+<div id="root">
+  <canvas id="view"></canvas>
+  <canvas id="overlay"></canvas>
+
+  <div id="start">
+    <div class="wrap">
+      <h1>FootScan</h1>
+      <p>Live foot measurement from the camera. Point at the foot from above to get width, or from the inner side to get length and arch height. Readings switch automatically with the camera angle.</p>
+
+      <div class="modes">
+        <button class="mode primary" id="btnAR">AR measurement (true scale)
+          <small>Uses the phone's AR tracking for real-world millimetres. Chrome on Android with ARCore.</small></button>
+        <div class="note" id="arNote"></div>
+        <button class="mode" id="btnCam">Camera only (estimated scale)
+          <small>Any phone or laptop. Scale comes from the camera height you set and the phone's tilt sensor.</small></button>
+        <button class="mode" id="btnDemo">Demo with a virtual foot
+          <small>No camera needed. Runs the same measurement code on a 3D foot of known size (265 × 100 mm).</small></button>
+      </div>
+
+      <h2>How to scan</h2>
+      <ul class="tips">
+        <li>Bare foot, or a sock that contrasts with the floor. Plain, evenly coloured floor.</li>
+        <li>Sit on a chair with the foot flat on the floor and weight on it.</li>
+        <li>Top view (width): hold the phone 30–50 cm straight above the front of the foot.</li>
+        <li>Side view (length, arch): aim at the inner side of the foot from 30–50 cm away, about 20–40° down. Keep heel and toes in frame.</li>
+        <li>Hold still for a second. A value is captured once it stops changing.</li>
+      </ul>
+      <h2>Why AR mode</h2>
+      <p>A single camera image has no built-in scale. AR mode gets scale from the phone's motion tracking and its detected floor plane, so no paper or reference object is needed. Camera-only mode has to be told how high the camera is, so treat its numbers as estimates.</p>
+    </div>
+  </div>
+
+  <div id="hud" hidden>
+    <div>
+      <div class="topbar">
+        <span class="chip" id="modeChip"></span>
+        <span class="chip" id="viewChip">–</span>
+        <span class="chip" id="statusChip" hidden></span>
+        <span class="spacer"></span>
+        <button id="btnExit">Exit</button>
+      </div>
+      <div style="display:flex;justify-content:center"><div id="hint">Starting…</div></div>
+    </div>
+
+    <div class="bottom">
+      <div class="controls" id="ctlCam" hidden>
+        <label>Camera height above floor <input type="range" id="inHeight" min="15" max="90" step="1" value="40"><output id="outHeight">40 cm</output></label>
+        <label>Horizontal field of view <input type="range" id="inFov" min="35" max="90" step="1" value="55"><output id="outFov">55°</output></label>
+        <label id="pitchRow">Tilt below horizon <input type="range" id="inPitch" min="0" max="90" step="1" value="90"><output id="outPitch">90°</output></label>
+      </div>
+      <div class="controls" id="ctlDemo" hidden>
+        <label>Camera position <input type="range" id="inOrbit" min="0" max="1" step="0.01" value="0"><output id="outOrbit">top</output></label>
+        <label class="check"><input type="checkbox" id="inAuto" checked> Move the camera automatically</label>
+      </div>
+      <div class="cards">
+        <div class="card" id="card-width"><div class="label"><span class="dot" style="background:var(--wid)"></span>Width</div>
+          <div class="val"><span class="num">–</span><span class="unit">mm</span></div><div class="sub">Top view</div><div class="bar"><i></i></div></div>
+        <div class="card" id="card-length"><div class="label"><span class="dot" style="background:var(--len)"></span>Length</div>
+          <div class="val"><span class="num">–</span><span class="unit">mm</span></div><div class="sub">Side view</div><div class="bar"><i></i></div></div>
+        <div class="card" id="card-arch"><div class="label"><span class="dot" style="background:var(--arch)"></span>Arch height</div>
+          <div class="val"><span class="num">–</span><span class="unit">mm</span></div><div class="sub">Side view</div><div class="bar"><i></i></div></div>
+      </div>
+      <div class="actions">
+        <button id="btnReset">Reset</button>
+        <label><input type="checkbox" id="inDbg"> Show analysis</label>
+        <label id="flipRow" hidden><input type="checkbox" id="inFlip"> Flip camera image</label>
+      </div>
+    </div>
+    <canvas id="dbg"></canvas>
+  </div>
+</div>
+<script>/* FootScan core: segmentation, camera geometry, measurement, synthetic test scene.
+   World convention: metres, +Y up, floor is the plane y = floorY.
+   Camera convention (WebXR/OpenGL): camera looks along its local -Z; columns r,u,k = right, up, back. */
+(function (root) {
+  'use strict';
+
+  // ---------- small vector helpers ----------
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const scl = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const DEG = Math.PI / 180;
+
+  // ---------- cameras ----------
+  // sx, sy, ox, oy follow WebXR projection matrix entries P[0], P[5], P[8], P[9].
+  function camFromXRView(view, W, H) {
+    const m = view.transform.matrix, P = view.projectionMatrix;
+    return {
+      pos: [m[12], m[13], m[14]], r: [m[0], m[1], m[2]], u: [m[4], m[5], m[6]], k: [m[8], m[9], m[10]],
+      sx: P[0], sy: P[5], ox: P[8], oy: P[9], W, H,
+    };
+  }
+
+  function camLookAt(pos, target, hfovDeg, W, H, upHint) {
+    const f = norm(sub(target, pos));
+    let hint = upHint || (Math.abs(f[1]) > 0.98 ? [0, 0, -1] : [0, 1, 0]);
+    const r = norm(cross(f, hint));
+    const u = cross(r, f);
+    const sx = 1 / Math.tan((hfovDeg * DEG) / 2);
+    return { pos: pos.slice(), r, u, k: scl(f, -1), sx, sy: (sx * W) / H, ox: 0, oy: 0, W, H };
+  }
+
+  // Phone held at a known height, tilted pitchDeg below the horizon (fallback mode).
+  function camFromPitch(heightM, pitchDeg, hfovDeg, W, H) {
+    const t = pitchDeg * DEG;
+    const pos = [0, heightM, 0];
+    const f = [0, -Math.sin(t), -Math.cos(t)];
+    return camLookAt(pos, add(pos, f), hfovDeg, W, H, Math.abs(f[1]) > 0.98 ? [0, 0, -1] : [0, 1, 0]);
+  }
+
+  function pixelDir(cam, u, v) {
+    const ndcx = (2 * (u + 0.5)) / cam.W - 1, ndcy = 1 - (2 * (v + 0.5)) / cam.H;
+    const X = (ndcx + cam.ox) / cam.sx, Y = (ndcy + cam.oy) / cam.sy;
+    const r = cam.r, uu = cam.u, k = cam.k;
+    return [r[0] * X + uu[0] * Y - k[0], r[1] * X + uu[1] * Y - k[1], r[2] * X + uu[2] * Y - k[2]];
+  }
+
+  // World point -> image pixel (u, v) in the camera's W x H image, or null if behind.
+  function project(cam, P) {
+    const d = sub(P, cam.pos);
+    const cz = dot(d, cam.k);
+    if (cz >= -1e-6) return null;
+    const X = dot(d, cam.r) / -cz, Y = dot(d, cam.u) / -cz;
+    const ndcx = cam.sx * X - cam.ox, ndcy = cam.sy * Y - cam.oy;
+    return [((ndcx + 1) / 2) * cam.W - 0.5, ((1 - ndcy) / 2) * cam.H - 0.5];
+  }
+
+  // Degrees the camera looks below the horizon (90 = straight down).
+  function pitchBelow(cam) { return Math.asin(clamp(cam.k[1], -1, 1)) / DEG; }
+
+  function classifyView(pitchDeg) {
+    if (pitchDeg >= 62) return 'top';
+    if (pitchDeg >= 8 && pitchDeg <= 52) return 'side';
+    return 'adjust';
+  }
+
+  // ---------- segmentation ----------
+  const LIN = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  const labf = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+
+  function median(arr) { const s = Float32Array.from(arr).sort(); return s[s.length >> 1]; }
+
+  function morph(m, w, h, r, erode) {
+    const t = new Uint8Array(w * h), o = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = y * w; let c = 0;
+      for (let x = 0; x < Math.min(r, w); x++) c += m[row + x];
+      for (let x = 0; x < w; x++) {
+        if (x + r < w) c += m[row + x + r];
+        if (x - r - 1 >= 0) c -= m[row + x - r - 1];
+        const len = Math.min(x + r, w - 1) - Math.max(x - r, 0) + 1;
+        t[row + x] = erode ? (c === len ? 1 : 0) : (c > 0 ? 1 : 0);
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let c = 0;
+      for (let y = 0; y < Math.min(r, h); y++) c += t[y * w + x];
+      for (let y = 0; y < h; y++) {
+        if (y + r < h) c += t[(y + r) * w + x];
+        if (y - r - 1 >= 0) c -= t[(y - r - 1) * w + x];
+        const len = Math.min(y + r, h - 1) - Math.max(y - r, 0) + 1;
+        o[y * w + x] = erode ? (c === len ? 1 : 0) : (c > 0 ? 1 : 0);
+      }
+    }
+    return o;
+  }
+
+  function largestComponent(m, w, h) {
+    const lab = new Int32Array(w * h), stack = new Int32Array(w * h);
+    let best = 0, bestSize = 0, cur = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (!m[i] || lab[i]) continue;
+      cur++; let sp = 0, size = 0; stack[sp++] = i; lab[i] = cur;
+      while (sp) {
+        const p = stack[--sp]; size++;
+        const x = p % w, y = (p / w) | 0;
+        if (x > 0 && m[p - 1] && !lab[p - 1]) { lab[p - 1] = cur; stack[sp++] = p - 1; }
+        if (x < w - 1 && m[p + 1] && !lab[p + 1]) { lab[p + 1] = cur; stack[sp++] = p + 1; }
+        if (y > 0 && m[p - w] && !lab[p - w]) { lab[p - w] = cur; stack[sp++] = p - w; }
+        if (y < h - 1 && m[p + w] && !lab[p + w]) { lab[p + w] = cur; stack[sp++] = p + w; }
+      }
+      if (size > bestSize) { bestSize = size; best = cur; }
+    }
+    const out = new Uint8Array(w * h);
+    if (best) for (let i = 0; i < w * h; i++) out[i] = lab[i] === best ? 1 : 0;
+    return { mask: out, area: bestSize };
+  }
+
+  function fillHoles(m, w, h) {
+    const seen = new Uint8Array(w * h), stack = new Int32Array(w * h); let sp = 0;
+    const push = (p) => { if (!m[p] && !seen[p]) { seen[p] = 1; stack[sp++] = p; } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    while (sp) {
+      const p = stack[--sp], x = p % w, y = (p / w) | 0;
+      if (x > 0) push(p - 1); if (x < w - 1) push(p + 1); if (y > 0) push(p - w); if (y < h - 1) push(p + w);
+    }
+    const out = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) out[i] = m[i] || !seen[i] ? 1 : 0;
+    return out;
+  }
+
+  // Separates the foot from the floor. The floor colour is modelled from the image border,
+  // so the floor should be plain and contrast with skin or sock. Lightness is down-weighted
+  // so that shadows on the floor are not mistaken for foot.
+  function segment(rgba, w, h, opts) {
+    opts = opts || {};
+    const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const r = LIN[rgba[j]], g = LIN[rgba[j + 1]], b = LIN[rgba[j + 2]];
+      const X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+      const Y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+      const fx = labf(X), fy = labf(Y), fz = labf(Z);
+      L[i] = 116 * fy - 16; A[i] = 500 * (fx - fy); B[i] = 200 * (fy - fz);
+    }
+    const bw = Math.max(2, Math.round(0.05 * Math.min(w, h)));
+    const sL = [], sA = [], sB = [];
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+      if (x >= bw && x < w - bw && y >= bw && y < h - bw) continue;
+      const i = y * w + x; sL.push(L[i]); sA.push(A[i]); sB.push(B[i]);
+    }
+    const mL = median(sL), mA = median(sA), mB = median(sB);
+    const madL = Math.max(3.5, 1.4826 * median(sL.map((v) => Math.abs(v - mL))));
+    const madA = Math.max(1.5, 1.4826 * median(sA.map((v) => Math.abs(v - mA))));
+    const madB = Math.max(1.5, 1.4826 * median(sB.map((v) => Math.abs(v - mB))));
+    const wL = opts.lightWeight != null ? opts.lightWeight : 0.3;
+    const d = new Float32Array(n), hist = new Float64Array(96), DMAX = 24;
+    for (let i = 0; i < n; i++) {
+      const zl = (L[i] - mL) / madL, za = (A[i] - mA) / madA, zb = (B[i] - mB) / madB;
+      d[i] = Math.sqrt(wL * zl * zl + za * za + zb * zb);
+      hist[Math.min(95, Math.floor((d[i] / DMAX) * 96))]++;
+    }
+    // Otsu threshold on the colour-distance histogram
+    let total = n, sumAll = 0; for (let i = 0; i < 96; i++) sumAll += i * hist[i];
+    let wB = 0, sumB = 0, bestVar = -1, bestT = 0;
+    for (let t = 0; t < 96; t++) {
+      wB += hist[t]; if (!wB) continue; const wF = total - wB; if (!wF) break;
+      sumB += t * hist[t];
+      const mb = sumB / wB, mf = (sumAll - sumB) / wF, v = wB * wF * (mb - mf) * (mb - mf);
+      if (v > bestVar) { bestVar = v; bestT = t; }
+    }
+    const T = clamp(((bestT + 0.5) / 96) * DMAX, opts.minThresh || 3.5, 12);
+    let m = new Uint8Array(n);
+    for (let i = 0; i < n; i++) m[i] = d[i] > T ? 1 : 0;
+    m = morph(morph(m, w, h, 1, true), w, h, 1, false); // open
+    m = morph(morph(m, w, h, 2, false), w, h, 2, true); // close
+    const cc = largestComponent(m, w, h);
+    const mask = fillHoles(cc.mask, w, h);
+    let area = 0; for (let i = 0; i < n; i++) area += mask[i];
+    const frac = area / n;
+    return { mask, area, frac, threshold: T, ok: frac > 0.015 && frac < 0.75 };
+  }
+
+  // ---------- top view: width (and length if the whole foot is visible) ----------
+  function measureTop(mask, w, h, cam, floorY, opts) {
+    opts = opts || {};
+    const edgeH = opts.edgeHeight != null ? opts.edgeHeight : 0.02; // height of the silhouette edge above the floor
+    const yP = floorY + edgeH, pos = cam.pos;
+    if (pos[1] < yP + 0.08) return { ok: false, reason: 'Camera is too close to the floor' };
+    const xs = [], zs = [], bd = [];
+    for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+      if (!mask[v * w + u]) continue;
+      const d = pixelDir(cam, u, v);
+      if (d[1] >= -1e-6) continue;
+      const t = (yP - pos[1]) / d[1];
+      xs.push(pos[0] + t * d[0]); zs.push(pos[2] + t * d[2]);
+      bd.push(u <= 1 || v <= 1 || u >= w - 2 || v >= h - 2 ? 1 : 0);
+    }
+    const N = xs.length;
+    if (N < 150) return { ok: false, reason: 'No foot found' };
+    let mx = 0, mz = 0; for (let i = 0; i < N; i++) { mx += xs[i]; mz += zs[i]; } mx /= N; mz /= N;
+    let cxx = 0, czz = 0, cxz = 0;
+    for (let i = 0; i < N; i++) { const a = xs[i] - mx, b = zs[i] - mz; cxx += a * a; czz += b * b; cxz += a * b; }
+    const phi = 0.5 * Math.atan2(2 * cxz, cxx - czz);
+    let ax = Math.cos(phi), az = Math.sin(phi);
+    // Which end is the toe? The leg leaves the frame at the heel end; otherwise the wider end (ball) is the front.
+    let sMin = Infinity, sMax = -Infinity, nb = 0, sb = 0;
+    const s0 = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const s = (xs[i] - mx) * ax + (zs[i] - mz) * az; s0[i] = s;
+      if (s < sMin) sMin = s; if (s > sMax) sMax = s;
+      if (bd[i]) { nb++; sb += s; }
+    }
+    let legAtPlus;
+    const legVisible = nb > Math.max(4, 0.003 * N);
+    if (legVisible) legAtPlus = sb / nb > (sMin + sMax) / 2;
+    else {
+      const R = sMax - sMin, br = (lo, hi) => {
+        let a = Infinity, b = -Infinity;
+        for (let i = 0; i < N; i++) if (s0[i] >= lo && s0[i] <= hi) {
+          const q = -(xs[i] - mx) * az + (zs[i] - mz) * ax; if (q < a) a = q; if (q > b) b = q;
+        }
+        return b - a;
+      };
+      legAtPlus = br(sMin + 0.2 * R, sMin + 0.3 * R) > br(sMax - 0.3 * R, sMax - 0.2 * R);
+    }
+    if (legAtPlus) { ax = -ax; az = -az; } // (ax, az) now points toward the toes
+    const BIN = 0.002, NB = 100;
+    let best = null;
+    for (let th = -10; th <= 10; th += 2) {
+      const c = Math.cos(th * DEG), s = Math.sin(th * DEG);
+      const tx = ax * c - az * s, tz = ax * s + az * c; // toe direction
+      const bx = -tz, bz = tx;
+      let pMax = -Infinity, pMin = Infinity;
+      const p = new Float64Array(N);
+      for (let i = 0; i < N; i++) { p[i] = xs[i] * tx + zs[i] * tz; if (p[i] > pMax) pMax = p[i]; if (p[i] < pMin) pMin = p[i]; }
+      const ext = pMax - pMin, win = Math.min(0.13, 0.65 * ext);
+      const lo = new Float64Array(NB).fill(Infinity), hi = new Float64Array(NB).fill(-Infinity);
+      let cropFront = false;
+      for (let i = 0; i < N; i++) {
+        const dd = pMax - p[i]; if (dd >= win) continue;
+        const k = Math.min(NB - 1, Math.floor(dd / BIN));
+        const q = xs[i] * bx + zs[i] * bz;
+        if (q < lo[k]) lo[k] = q; if (q > hi[k]) hi[k] = q;
+        if (bd[i]) cropFront = true;
+      }
+      let wMax = 0, kMax = 0;
+      for (let k = 0; k < NB; k++) if (hi[k] > lo[k] && hi[k] - lo[k] > wMax) { wMax = hi[k] - lo[k]; kMax = k; }
+      if (!best || wMax < best.width) best = { width: wMax, th, tx, tz, bx, bz, pMax, pMin, kMax, lo: lo[kMax], hi: hi[kMax], cropFront, ext };
+    }
+    if (best.cropFront) return { ok: false, reason: 'Fit the front of the foot fully in view' };
+    const pb = best.pMax - (best.kMax + 0.5) * BIN;
+    const P = (pp, q) => [pp * best.tx + q * best.bx, yP, pp * best.tz + q * best.bz];
+    const res = { ok: true, view: 'top', width: best.width, ballA: P(pb, best.lo), ballB: P(pb, best.hi), legVisible };
+    if (!legVisible) {
+      const qm = (best.lo + best.hi) / 2;
+      res.length = best.ext; res.toe = P(best.pMax, qm); res.heel = P(best.pMin, qm);
+    }
+    if (res.width < 0.04 || res.width > 0.16) return { ok: false, reason: 'Measurement out of range — hold steady' };
+    return res;
+  }
+
+  // ---------- side view: length, arch height, dorsal height ----------
+  function pct(arr, q) { if (!arr.length) return NaN; const s = Float64Array.from(arr).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.floor(q * (s.length - 1))))]; }
+
+  function measureSide(mask, w, h, cam, floorY, opts) {
+    opts = opts || {};
+    const pos = cam.pos;
+    // 1. lowest foot pixel in each image column
+    const bottom = new Int32Array(w).fill(-1);
+    for (let u = 0; u < w; u++) for (let v = h - 1; v >= 0; v--) if (mask[v * w + u]) { bottom[u] = v; break; }
+    // 2. project the bottom edge onto the floor; drop columns where only the leg is visible
+    //    (their lowest pixel is high up the leg, so it lands far behind the foot on the floor)
+    let F = [];
+    for (let u = 0; u < w; u++) {
+      if (bottom[u] < 0) continue;
+      const d = pixelDir(cam, u, bottom[u]);
+      if (d[1] >= -1e-4) continue;
+      const t = (floorY - pos[1]) / d[1];
+      F.push([pos[0] + t * d[0], pos[2] + t * d[2], u, Math.hypot(t * d[0], t * d[2])]);
+    }
+    if (F.length < 20) return { ok: false, reason: 'No foot found' };
+    const dists = F.map((f) => f[3]).sort((a, b) => a - b);
+    const dNear = dists[Math.floor(0.1 * (dists.length - 1))];
+    F = F.filter((f) => f[3] < dNear + 0.12);
+    if (F.length < 15) return { ok: false, reason: 'Tilt the camera down a little' };
+    for (const f of F) if (f[2] <= 1 || f[2] >= w - 2 || bottom[f[2]] >= h - 2)
+      return { ok: false, reason: 'Fit the whole foot in view (heel to toes)' };
+    let mx = 0, mz = 0; for (const f of F) { mx += f[0]; mz += f[1]; } mx /= F.length; mz /= F.length;
+    let cxx = 0, czz = 0, cxz = 0;
+    for (const f of F) { const a = f[0] - mx, b = f[1] - mz; cxx += a * a; czz += b * b; cxz += a * b; }
+    const phi = 0.5 * Math.atan2(2 * cxz, cxx - czz);
+    const dx = Math.cos(phi), dz = Math.sin(phi);
+    let nx = -dz, nz = dx; if (nx * (pos[0] - mx) + nz * (pos[2] - mz) < 0) { nx = -nx; nz = -nz; }
+    const so = F.map((f) => [(f[0] - mx) * dx + (f[1] - mz) * dz, (f[0] - mx) * nx + (f[1] - mz) * nz]);
+    let sMin = Infinity, sMax = -Infinity; for (const q of so) { if (q[0] < sMin) sMin = q[0]; if (q[0] > sMax) sMax = q[0]; }
+    const R = sMax - sMin;
+    const contact = (lo, hi) => { // nearest-to-camera points of a segment = medial contact edge
+      const seg = so.filter((q) => q[0] >= lo && q[0] <= hi).sort((a, b) => b[1] - a[1]);
+      const top = seg.slice(0, Math.max(1, Math.ceil(seg.length * 0.2)));
+      let s = 0, o = 0; for (const q of top) { s += q[0]; o += q[1]; }
+      return [mx + (s / top.length) * dx + (o / top.length) * nx, mz + (s / top.length) * dz + (o / top.length) * nz];
+    };
+    const Ac = contact(sMin + 0.03 * R, sMin + 0.3 * R), Bc = contact(sMax - 0.3 * R, sMax - 0.03 * R);
+    let ex = Bc[0] - Ac[0], ez = Bc[1] - Ac[1]; const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
+    let Nx = -ez, Nz = ex; if (Nx * (pos[0] - Ac[0]) + Nz * (pos[2] - Ac[1]) < 0) { Nx = -Nx; Nz = -Nz; }
+    const A3 = [Ac[0], floorY, Ac[1]], dd3 = [ex, 0, ez], N3 = [Nx, 0, Nz];
+    const cMed = dot(N3, A3), nPos = dot(N3, pos);
+    // intersect pixel ray with the vertical plane N3·X = c  -> [s along foot, height above floor]
+    const onPlane = (u, v, c) => {
+      const d = pixelDir(cam, u, v), den = dot(N3, d);
+      if (den > -1e-6) return null;
+      const t = (c - nPos) / den, P = [pos[0] + t * d[0], pos[1] + t * d[1], pos[2] + t * d[2]];
+      return [dot(sub(P, A3), dd3), P[1] - floorY];
+    };
+    const measureCenter = (half) => {
+      const c = cMed - half; const pts = [];
+      for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+        if (!mask[v * w + u]) continue; const q = onPlane(u, v, c); if (q) { q.push(u, v); pts.push(q); }
+      }
+      let s0 = Infinity, s1 = -Infinity;
+      for (const q of pts) if (q[1] < 0.06) { if (q[0] < s0) s0 = q[0]; if (q[0] > s1) s1 = q[0]; }
+      return { pts, s0, s1, L: s1 - s0, c };
+    };
+    // 3. Length is measured on a vertical plane through the floor contact line. For the rounded heel and
+    //    forefoot, the floor hit of the lowest silhouette ray lands close to the foot's centre line, so only a
+    //    small shift (5% of foot width) away from the camera is applied.
+    let Wf = opts.knownWidth || 0.1;
+    let mc = measureCenter(0.05 * Wf);
+    if (!opts.knownWidth && isFinite(mc.L)) { Wf = 0.39 * mc.L; mc = measureCenter(0.05 * Wf); }
+    const half = 0.05 * Wf;
+    const { pts, s0, s1 } = mc; const Lf = s1 - s0;
+    if (opts.debug) console.log('side dbg', { Lf, s0, s1, half, Ac, Bc, F: F.length, R, n: pts.length });
+    if (!isFinite(Lf) || Lf < 0.08 || Lf > 0.4) return { ok: false, reason: 'Measurement out of range — hold steady' };
+    // 4. heel end = the end the leg rises from
+    let ls = 0, ln = 0; for (const q of pts) if (q[1] > 0.11) { ls += q[0]; ln++; }
+    let heelAtS0;
+    if (ln > 20) heelAtS0 = Math.abs(ls / ln - s0) < Math.abs(ls / ln - s1);
+    else {
+      let h0 = 0, h1 = 0;
+      for (const q of pts) { if (q[0] < s0 + 0.25 * Lf) h0 = Math.max(h0, q[1]); if (q[0] > s1 - 0.25 * Lf) h1 = Math.max(h1, q[1]); }
+      heelAtS0 = h0 >= h1;
+    }
+    const fromHeel = (s) => (heelAtS0 ? s - s0 : s1 - s) / Lf;
+    const sAt = (f) => (heelAtS0 ? s0 + f * Lf : s1 - f * Lf);
+    // 5. floor reference on the medial plane from heel and ball contact heights (cancels floor-estimate bias)
+    const med = [];
+    for (let u = 0; u < w; u++) { if (bottom[u] < 0) continue; const q = onPlane(u, bottom[u], cMed); if (q) med.push([fromHeel(q[0]), q[1], u]); }
+    const heelC = pct(med.filter((q) => q[0] > 0.06 && q[0] < 0.2).map((q) => q[1]), 0.1);
+    const ballC = pct(med.filter((q) => q[0] > 0.66 && q[0] < 0.8).map((q) => q[1]), 0.1);
+    const base = (f) => (isFinite(heelC) && isFinite(ballC) ? heelC + ((f - 0.13) / (0.73 - 0.13)) * (ballC - heelC) : 0);
+    // 6. medial (plantar) arch height: how far the sole lifts off the floor under the arch
+    const archVals = med.filter((q) => q[0] > 0.28 && q[0] < 0.6).map((q) => [q[0], q[1] - base(q[0])]);
+    let arch = 0, archF = 0.42;
+    if (archVals.length) {
+      const sorted = archVals.slice().sort((a, b) => a[1] - b[1]);
+      const pick = sorted[Math.floor(0.85 * (sorted.length - 1))];
+      arch = Math.max(0, pick[1]); archF = pick[0];
+    }
+    // 7. dorsal height at 50% of foot length (top of the foot, used for the arch height index)
+    const sMid = sAt(0.5); let top = 0, topPx = null;
+    for (const q of pts) if (Math.abs(q[0] - sMid) < 0.004 && q[1] < 0.2 && q[1] > top) { top = q[1]; topPx = q; }
+    // The top silhouette ray grazes the far side of the rounded dorsum and crosses the centre plane above
+    // the true top. Correct with an elliptical cross-section (half-width a ~ 0.4 x foot width, height b ~ 0.9a).
+    let dorsCorr = 0;
+    if (topPx) {
+      const d = pixelDir(cam, topPx[2], topPx[3]);
+      const away = -dot(d, N3), down = -d[1];
+      if (away > 1e-6 && down > 0) {
+        const ta = down / away, a = 0.4 * Wf, b = 0.9 * a;
+        dorsCorr = Math.sqrt(a * a * ta * ta + b * b) - b;
+      }
+    }
+    const floorRef = base(0.5);
+    const dorsal = top - dorsCorr - floorRef;
+    const W3 = (s, hh, c) => { // back to world: point on plane offset c at (s, height)
+      const shift = cMed - c;
+      return [A3[0] + s * ex - shift * Nx, floorY + hh, A3[2] + s * ez - shift * Nz];
+    };
+    const sArch = sAt(archF);
+    return {
+      ok: true, view: 'side', length: Lf, arch, dorsal, ahi: dorsal / Lf, planeShift: half, widthUsed: Wf,
+      heel: W3(heelAtS0 ? s0 : s1, floorRef, mc.c), toe: W3(heelAtS0 ? s1 : s0, floorRef, mc.c),
+      archA: W3(sArch, base(archF), cMed), archB: W3(sArch, base(archF) + arch, cMed),
+      dorsA: W3(sMid, floorRef, mc.c), dorsB: W3(sMid, top - dorsCorr, mc.c),
+      contactA: W3(sAt(0.13), base(0.13), cMed), contactB: W3(sAt(0.73), base(0.73), cMed),
+    };
+  }
+
+  // ---------- temporal smoothing ----------
+  class Tracker {
+    constructor(n) { this.n = n || 15; this.v = []; }
+    push(x) { this.v.push(x); if (this.v.length > this.n) this.v.shift(); }
+    clear() { this.v = []; }
+    get median() { return pct(this.v, 0.5); }
+    get mad() { if (this.v.length < 3) return Infinity; const m = this.median; return pct(this.v.map((x) => Math.abs(x - m)), 0.5); }
+    get spread() { // robust relative spread
+      if (this.v.length < 3) return Infinity;
+      const m = this.median; return pct(this.v.map((x) => Math.abs(x - m)), 0.5) / Math.abs(m || 1);
+    }
+  }
+
+  // ---------- synthetic scene (demo + tests) ----------
+  // A foot built from ellipsoids, heel at x=0, toes toward +x, medial side toward +z, floor y=0.
+  const FOOT = {
+    ell: [
+      { c: [0.045, 0.035, 0.0], r: [0.045, 0.035, 0.032] },   // heel
+      { c: [0.11, 0.045, 0.004], r: [0.07, 0.035, 0.034] },   // midfoot, lifted 1 cm (arch)
+      { c: [0.115, 0.014, -0.03], r: [0.075, 0.014, 0.016] }, // lateral column (touches floor)
+      { c: [0.185, 0.025, -0.005], r: [0.06, 0.025, 0.05] },  // ball / forefoot
+      { c: [0.235, 0.012, 0.005], r: [0.03, 0.012, 0.04] },   // toes
+    ],
+    leg: { cx: 0.05, cz: 0.0, R: 0.038, y0: 0.05, y1: 0.75 },
+  };
+
+  function hitScene(o, d, scene) {
+    let best = Infinity, n = null;
+    for (const e of scene.ell) {
+      const oc = [(o[0] - e.c[0]) / e.r[0], (o[1] - e.c[1]) / e.r[1], (o[2] - e.c[2]) / e.r[2]];
+      const dd = [d[0] / e.r[0], d[1] / e.r[1], d[2] / e.r[2]];
+      const a = dot(dd, dd), b = 2 * dot(oc, dd), c = dot(oc, oc) - 1, disc = b * b - 4 * a * c;
+      if (disc < 0) continue;
+      const t = (-b - Math.sqrt(disc)) / (2 * a);
+      if (t > 1e-5 && t < best) {
+        best = t; const p = add(o, scl(d, t));
+        n = norm([(p[0] - e.c[0]) / (e.r[0] * e.r[0]), (p[1] - e.c[1]) / (e.r[1] * e.r[1]), (p[2] - e.c[2]) / (e.r[2] * e.r[2])]);
+      }
+    }
+    const L = scene.leg;
+    if (L) {
+      const ox = o[0] - L.cx, oz = o[2] - L.cz, a = d[0] * d[0] + d[2] * d[2], b = 2 * (ox * d[0] + oz * d[2]), c = ox * ox + oz * oz - L.R * L.R;
+      const disc = b * b - 4 * a * c;
+      if (a > 1e-12 && disc >= 0) {
+        for (const t of [(-b - Math.sqrt(disc)) / (2 * a), (-b + Math.sqrt(disc)) / (2 * a)]) {
+          const y = o[1] + t * d[1];
+          if (t > 1e-5 && t < best && y >= L.y0 && y <= L.y1) { best = t; const p = add(o, scl(d, t)); n = norm([p[0] - L.cx, 0, p[2] - L.cz]); break; }
+        }
+      }
+    }
+    return n ? { t: best, n } : null;
+  }
+
+  function renderScene(cam, w, h, out, opts) {
+    opts = opts || {};
+    const scene = opts.scene || FOOT, noise = opts.noise != null ? opts.noise : 4;
+    const light = norm([0.35, 1, 0.45]);
+    let seed = opts.seed || 1234567;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff - 0.5; };
+    for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+      const d = pixelDir(cam, u, v), o = cam.pos, i = (v * w + u) * 4;
+      const hit = hitScene(o, d, scene);
+      let tf = d[1] < 0 ? -o[1] / d[1] : Infinity;
+      let col;
+      if (hit && hit.t < tf) {
+        const lam = Math.max(0, dot(hit.n, light)), s = 0.38 + 0.62 * lam;
+        col = [226 * s, 172 * s, 142 * s];
+      } else if (isFinite(tf)) {
+        const p = add(o, scl(d, tf));
+        const sh = hitScene(add(p, [0, 1e-4, 0]), light, scene) ? 0.62 : 1;
+        const g = 1 - 0.15 * Math.min(1, Math.hypot(p[0] - 0.13, p[2]) / 0.6);
+        col = [122 * sh * g, 130 * sh * g, 142 * sh * g];
+      } else col = [200, 205, 212];
+      out[i] = clamp(col[0] + rnd() * noise, 0, 255); out[i + 1] = clamp(col[1] + rnd() * noise, 0, 255);
+      out[i + 2] = clamp(col[2] + rnd() * noise, 0, 255); out[i + 3] = 255;
+    }
+  }
+
+  // Demo camera path: t=0 top view (above the forefoot), t=1 side view (medial side).
+  function demoCam(t, W, H) {
+    const lerp = (a, b, x) => a.map((v, i) => v + (b[i] - v) * x);
+    const e = t * t * (3 - 2 * t);
+    const topPos = [0.2, 0.45, 0.0], topTgt = [0.2, 0, 0.0];
+    const sidePos = [0.135, 0.26, 0.42], sideTgt = [0.135, 0.03, 0.0];
+    const pos = lerp(topPos, sidePos, e), tgt = lerp(topTgt, sideTgt, e);
+    return camLookAt(pos, tgt, 62, W, H);
+  }
+
+  const api = {
+    dot, sub, add, scl, cross, norm, camFromXRView, camLookAt, camFromPitch, pixelDir, project, pitchBelow, classifyView,
+    segment, measureTop, measureSide, Tracker, FOOT, renderScene, demoCam, hitScene,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FootCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>(() => {
+  'use strict';
+  const FC = window.FootCore;
+  const $ = (id) => document.getElementById(id);
+  const viewCv = $('view'), vctx = viewCv.getContext('2d');
+  const ov = $('overlay'), octx = ov.getContext('2d');
+  const proc = document.createElement('canvas'), pctx = proc.getContext('2d', { willReadFrequently: true });
+  const maskCv = document.createElement('canvas'), mctx = maskCv.getContext('2d');
+  const dbgCv = $('dbg'), dctx = dbgCv.getContext('2d');
+
+  const METRICS = {
+    width: { card: $('card-width'), tol: 1.5, color: '#fbbf24' },
+    length: { card: $('card-length'), tol: 2.0, color: '#60a5fa' },
+    arch: { card: $('card-arch'), tol: 1.0, color: '#f472b6' },
+    dorsal: { card: null, tol: 1.5 },
+  };
+  const S = {
+    mode: null, running: false, floorY: null, view: null, frame: 0,
+    trackers: {}, captured: {}, pitchSensor: null, rect: { x: 0, y: 0, w: 1, h: 1 },
+    settings: { height: 40, fov: 55, pitch: 90, flip: false },
+    demo: { t: 0, auto: true, clock: 0, last: 0 },
+  };
+  for (const k in METRICS) S.trackers[k] = new FC.Tracker(15);
+
+  // ---------- layout ----------
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    for (const c of [viewCv, ov]) { c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); }
+  }
+  addEventListener('resize', resize); resize();
+
+  // Fit an image of size w x h inside the screen (letterboxed). Returns rect in CSS px.
+  function containRect(w, h) {
+    const s = Math.min(innerWidth / w, innerHeight / h);
+    return { x: (innerWidth - w * s) / 2, y: (innerHeight - h * s) / 2, w: w * s, h: h * s };
+  }
+  function procSize(srcW, srcH, target) {
+    const s = Math.sqrt(target / (srcW * srcH));
+    return [Math.max(64, Math.round(srcW * s)), Math.max(64, Math.round(srcH * s))];
+  }
+
+  // ---------- measurement pipeline (shared by all modes) ----------
+  function processFrame(rgba, w, h, cam, floorY) {
+    const pitch = FC.pitchBelow(cam);
+    const view = FC.classifyView(pitch);
+    if (view !== S.view) { for (const k in S.trackers) S.trackers[k].clear(); S.view = view; }
+    const seg = FC.segment(rgba, w, h);
+    let res = null, hint;
+    if (view === 'adjust') {
+      hint = pitch < 8 ? 'Tilt the phone down toward the foot'
+        : 'Tilt further down for the top view, or lower the phone for a side view';
+    } else if (!seg.ok) {
+      hint = 'No foot found. Use a plain floor that contrasts with the foot';
+    } else {
+      res = view === 'top'
+        ? FC.measureTop(seg.mask, w, h, cam, floorY)
+        : FC.measureSide(seg.mask, w, h, cam, floorY, { knownWidth: S.captured.width ? S.captured.width / 1000 : undefined });
+      if (!res.ok) hint = res.reason;
+      else hint = view === 'top' ? 'Top view: hold still over the front of the foot'
+        : 'Side view: inner side of the foot, heel to toes in frame';
+    }
+    const live = {};
+    if (res && res.ok) {
+      if (view === 'top') { live.width = res.width * 1000; if (res.length) live.length = res.length * 1000; }
+      else { live.length = res.length * 1000; live.arch = res.arch * 1000; live.dorsal = res.dorsal * 1000; }
+    }
+    for (const k in live) {
+      const t = S.trackers[k]; t.push(live[k]);
+      if (t.v.length >= 12 && t.mad <= METRICS[k].tol) S.captured[k] = t.median;
+    }
+    updateHUD(view, live, hint);
+    drawOverlay(seg, res, cam, w, h);
+    if ($('inDbg').checked) drawDebug(rgba, seg, w, h); else dbgCv.style.display = 'none';
+  }
+
+  // ---------- HUD ----------
+  const fmt = (x) => (x == null || !isFinite(x) ? '–' : Math.round(x).toString());
+  function updateHUD(view, live, hint) {
+    const vc = $('viewChip');
+    vc.className = 'chip ' + view;
+    vc.textContent = view === 'top' ? 'Top view' : view === 'side' ? 'Side view' : 'Adjust angle';
+    $('hint').textContent = hint || '';
+    for (const k of ['width', 'length', 'arch']) {
+      const m = METRICS[k], card = m.card, t = S.trackers[k];
+      const isLive = live[k] != null;
+      card.classList.toggle('active', isLive);
+      card.classList.toggle('captured', S.captured[k] != null);
+      const shown = isLive ? t.median : S.captured[k];
+      card.querySelector('.num').textContent = fmt(shown);
+      const stab = isLive ? Math.min(1, t.v.length / 12) * Math.min(1, m.tol / Math.max(1e-6, t.mad === Infinity ? 99 : t.mad)) : (S.captured[k] != null ? 1 : 0);
+      card.querySelector('.bar i').style.width = Math.round(stab * 100) + '%';
+      let sub = k === 'width' ? 'Top view' : 'Side view';
+      if (k === 'length' && isLive && view === 'top') sub = 'Top view, whole foot';
+      if (k === 'arch') {
+        const d = isLive ? S.trackers.dorsal.median : S.captured.dorsal, L = S.captured.length || (live.length && S.trackers.length.median);
+        if (d != null && isFinite(d)) sub = `Inner arch · foot top ${fmt(d)} mm` + (L ? ` (${(d / L).toFixed(2)}×L)` : '');
+        else sub = 'Inner arch · side view';
+      }
+      card.querySelector('.sub').textContent = sub;
+    }
+  }
+
+  // ---------- overlay ----------
+  function toScreen(p, w, h) {
+    const r = S.rect, dpr = window.devicePixelRatio || 1;
+    return [(r.x + ((p[0] + 0.5) / w) * r.w) * dpr, (r.y + ((p[1] + 0.5) / h) * r.h) * dpr];
+  }
+  function drawOverlay(seg, res, cam, w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.clearRect(0, 0, ov.width, ov.height);
+    if (seg && seg.ok) {
+      if (maskCv.width !== w || maskCv.height !== h) { maskCv.width = w; maskCv.height = h; }
+      const id = mctx.createImageData(w, h), d = id.data, m = seg.mask;
+      for (let i = 0; i < w * h; i++) {
+        if (!m[i]) continue;
+        const edge = (i % w > 0 && !m[i - 1]) || (i % w < w - 1 && !m[i + 1]) || (i >= w && !m[i - w]) || (i < w * (h - 1) && !m[i + w]);
+        d[i * 4] = 45; d[i * 4 + 1] = 212; d[i * 4 + 2] = 191; d[i * 4 + 3] = edge ? 230 : 55;
+      }
+      mctx.putImageData(id, 0, 0);
+      octx.imageSmoothingEnabled = true;
+      const r = S.rect;
+      octx.drawImage(maskCv, r.x * dpr, r.y * dpr, r.w * dpr, r.h * dpr);
+    }
+    if (!res || !res.ok) return;
+    const line = (A, B, color, label, dashed, place) => {
+      const a = FC.project(cam, A), b = FC.project(cam, B);
+      if (!a || !b) return;
+      const [x1, y1] = toScreen(a, w, h), [x2, y2] = toScreen(b, w, h);
+      octx.save();
+      octx.strokeStyle = color; octx.lineWidth = 3 * dpr; octx.lineCap = 'round';
+      if (dashed) octx.setLineDash([6 * dpr, 6 * dpr]);
+      octx.beginPath(); octx.moveTo(x1, y1); octx.lineTo(x2, y2); octx.stroke();
+      octx.setLineDash([]);
+      for (const [x, y] of [[x1, y1], [x2, y2]]) { octx.beginPath(); octx.arc(x, y, 4.5 * dpr, 0, Math.PI * 2); octx.fillStyle = color; octx.fill(); }
+      if (label) {
+        octx.font = `600 ${13 * dpr}px system-ui, sans-serif`;
+        const off = { below: [0, 20], above: [0, -20], left: [-1, 0], right: [1, 0] }[place] || [0, 0];
+        const tw = octx.measureText(label).width, pad = 6 * dpr;
+        let mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+        if (off[0]) mx += off[0] * (tw / 2 + pad + 10 * dpr); my += off[1] * dpr;
+        octx.fillStyle = 'rgba(13,17,23,.85)';
+        octx.beginPath(); octx.roundRect ? octx.roundRect(mx - tw / 2 - pad, my - 11 * dpr, tw + pad * 2, 22 * dpr, 11 * dpr) : octx.rect(mx - tw / 2 - pad, my - 11 * dpr, tw + pad * 2, 22 * dpr); octx.fill();
+        octx.fillStyle = color; octx.textAlign = 'center'; octx.textBaseline = 'middle'; octx.fillText(label, mx, my + 0.5 * dpr);
+      }
+      octx.restore();
+    };
+    const mm = (x) => `${Math.round(x * 1000)} mm`;
+    if (res.view === 'top') {
+      if (res.length) line(res.heel, res.toe, METRICS.length.color, mm(res.length));
+      line(res.ballA, res.ballB, METRICS.width.color, mm(res.width));
+    } else {
+      line(res.contactA, res.contactB, 'rgba(255,255,255,.55)', null, true);
+      line(res.heel, res.toe, METRICS.length.color, mm(res.length), false, 'below');
+      line(res.dorsA, res.dorsB, 'rgba(244,114,182,.6)', `top ${mm(res.dorsal)}`, true, 'right');
+      line(res.archA, res.archB, METRICS.arch.color, `arch ${mm(res.arch)}`, false, 'left');
+    }
+  }
+  function drawDebug(rgba, seg, w, h) {
+    dbgCv.style.display = 'block';
+    if (dbgCv.width !== w || dbgCv.height !== h) { dbgCv.width = w; dbgCv.height = h; }
+    const id = dctx.createImageData(w, h); id.data.set(rgba);
+    if (seg) for (let i = 0; i < w * h; i++) if (seg.mask[i]) { id.data[i * 4] = 45; id.data[i * 4 + 1] = 212; id.data[i * 4 + 2] = 191; }
+    dctx.putImageData(id, 0, 0);
+  }
+
+  // ---------- AR mode (WebXR + raw camera access) ----------
+  const AR = { session: null, gl: null, ref: null, hit: null, binding: null, prog: null, buf: null, fbo: null, tex: null, fw: 0, fh: 0, px: null, out: null };
+
+  function arSetupGL(gl) {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 uv;uniform float fy;void main(){uv=p*0.5+0.5;if(fy>0.5)uv.y=1.0-uv.y;gl_Position=vec4(p,0.0,1.0);}'));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 uv;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,uv);}'));
+    gl.linkProgram(p);
+    AR.prog = p; AR.buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, AR.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  }
+  // Draw the camera texture into a small framebuffer and read it back as RGBA, top row first.
+  function arReadCamera(gl, camTex, w, h) {
+    if (AR.fw !== w || AR.fh !== h) {
+      if (AR.fbo) { gl.deleteFramebuffer(AR.fbo); gl.deleteTexture(AR.tex); }
+      AR.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, AR.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      AR.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, AR.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, AR.tex, 0);
+      AR.fw = w; AR.fh = h; AR.px = new Uint8Array(w * h * 4); AR.out = new Uint8ClampedArray(w * h * 4);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, AR.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(AR.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, AR.buf);
+    const loc = gl.getAttribLocation(AR.prog, 'p');
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex);
+    gl.uniform1i(gl.getUniformLocation(AR.prog, 't'), 0);
+    gl.uniform1f(gl.getUniformLocation(AR.prog, 'fy'), S.settings.flip ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, AR.px);
+    const row = w * 4;
+    for (let y = 0; y < h; y++) AR.out.set(AR.px.subarray((h - 1 - y) * row, (h - y) * row), y * row);
+    return AR.out;
+  }
+
+  async function startAR() {
+    const root = $('root');
+    let session;
+    try {
+      session = await navigator.xr.requestSession('immersive-ar', {
+        requiredFeatures: ['hit-test', 'camera-access', 'dom-overlay'],
+        domOverlay: { root },
+      });
+    } catch (e) {
+      $('arNote').textContent = 'AR session could not start: ' + (e.message || e.name) +
+        '. This needs Chrome on Android with Google Play Services for AR. Try camera-only mode.';
+      return;
+    }
+    AR.session = session;
+    document.body.classList.add('ar');
+    enterHUD('ar');
+    const glc = document.createElement('canvas');
+    const gl = glc.getContext('webgl', { xrCompatible: true, alpha: true, preserveDrawingBuffer: false });
+    AR.gl = gl; arSetupGL(gl);
+    session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+    AR.binding = new XRWebGLBinding(session, gl);
+    AR.ref = await session.requestReferenceSpace('local');
+    const viewer = await session.requestReferenceSpace('viewer');
+    AR.hit = await session.requestHitTestSource({ space: viewer });
+    session.addEventListener('end', () => { AR.session = null; document.body.classList.remove('ar'); exitHUD(); });
+    S.floorY = null;
+    session.requestAnimationFrame(onXRFrame);
+  }
+
+  function onXRFrame(time, frame) {
+    const session = frame.session;
+    session.requestAnimationFrame(onXRFrame);
+    const gl = AR.gl, layer = session.renderState.baseLayer;
+    const pose = frame.getViewerPose(AR.ref);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!pose) return;
+    // floor: the lowest horizontal plane the hit test has found
+    const hits = frame.getHitTestResults(AR.hit);
+    if (hits.length) {
+      const hp = hits[0].getPose(AR.ref);
+      if (hp) {
+        const m = hp.transform.matrix, ny = m[5], y = m[13];
+        if (ny > 0.9) {
+          if (S.floorY == null || y < S.floorY - 0.05) S.floorY = y;
+          else if (Math.abs(y - S.floorY) < 0.03) S.floorY += 0.1 * (y - S.floorY);
+        }
+      }
+    }
+    const sc = $('statusChip'); sc.hidden = false;
+    sc.textContent = S.floorY == null ? 'Finding floor…' : 'Floor locked';
+    const view = pose.views[0];
+    S.frame++;
+    if (S.floorY == null) {
+      $('hint').textContent = 'Point at the floor near the foot and move the phone slowly';
+      octx.clearRect(0, 0, ov.width, ov.height);
+      return;
+    }
+    if (!view.camera || S.frame % 2) return; // analyse every second frame
+    const camTex = AR.binding.getCameraImage(view.camera);
+    if (!camTex) return;
+    const [w, h] = procSize(view.camera.width, view.camera.height, 70000);
+    const rgba = arReadCamera(gl, camTex, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    S.rect = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    processFrame(rgba, w, h, FC.camFromXRView(view, w, h), S.floorY);
+  }
+
+  // ---------- camera-only mode ----------
+  const CAM = { stream: null, video: null, raf: 0 };
+  function onOrient(e) {
+    if (e.beta == null) return;
+    const landscape = innerWidth > innerHeight;
+    const p = landscape ? 90 - Math.abs(e.gamma) : 90 - e.beta;
+    S.pitchSensor = S.pitchSensor == null ? p : S.pitchSensor + 0.25 * (p - S.pitchSensor);
+  }
+  async function startCamera() {
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+        try { await DeviceOrientationEvent.requestPermission(); } catch (e) { /* manual tilt instead */ }
+      }
+      addEventListener('deviceorientation', onOrient);
+      CAM.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) {
+      alert('Camera could not start: ' + (e.message || e.name) + (window.isSecureContext ? '' : '\nThe page must be served over HTTPS (or localhost).'));
+      return;
+    }
+    const v = document.createElement('video'); v.playsInline = true; v.muted = true; v.srcObject = CAM.stream;
+    await v.play(); CAM.video = v;
+    S.settings.fov = v.videoHeight > v.videoWidth ? 50 : 63;
+    $('inFov').value = S.settings.fov; syncOutputs();
+    enterHUD('camera');
+    const loop = () => {
+      if (S.mode !== 'camera') return;
+      CAM.raf = requestAnimationFrame(loop);
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+      const [w, h] = procSize(vw, vh, 60000);
+      if (proc.width !== w || proc.height !== h) { proc.width = w; proc.height = h; }
+      pctx.drawImage(v, 0, 0, w, h);
+      const rect = containRect(vw, vh); S.rect = rect;
+      const dpr = window.devicePixelRatio || 1;
+      vctx.fillStyle = '#000'; vctx.fillRect(0, 0, viewCv.width, viewCv.height);
+      vctx.drawImage(v, rect.x * dpr, rect.y * dpr, rect.w * dpr, rect.h * dpr);
+      if (S.frame++ % 2) return;
+      const usingSensor = S.pitchSensor != null;
+      $('pitchRow').hidden = usingSensor;
+      const pitch = usingSensor ? Math.max(0, Math.min(90, S.pitchSensor)) : S.settings.pitch;
+      $('statusChip').hidden = false;
+      $('statusChip').textContent = usingSensor ? `Tilt ${Math.round(pitch)}° (sensor)` : 'Tilt set manually';
+      const cam = FC.camFromPitch(S.settings.height / 100, pitch, S.settings.fov, w, h);
+      processFrame(pctx.getImageData(0, 0, w, h).data, w, h, cam, 0);
+    };
+    loop();
+  }
+
+  // ---------- demo mode ----------
+  function startDemo() {
+    enterHUD('demo');
+    S.demo.last = performance.now(); S.demo.clock = 0;
+    const loop = (now) => {
+      if (S.mode !== 'demo') return;
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.1, (now - S.demo.last) / 1000); S.demo.last = now;
+      if (S.demo.auto) {
+        S.demo.clock = (S.demo.clock + dt) % 12;
+        const c = S.demo.clock; // 0-4 top, 4-6 move, 6-10 side, 10-12 move back
+        S.demo.t = c < 4 ? 0 : c < 6 ? (c - 4) / 2 : c < 10 ? 1 : 1 - (c - 10) / 2;
+        $('inOrbit').value = S.demo.t; syncOutputs();
+      }
+      const portrait = innerHeight > innerWidth;
+      const w = portrait ? 192 : 256, h = portrait ? 256 : 192;
+      if (proc.width !== w || proc.height !== h) { proc.width = w; proc.height = h; }
+      const cam = FC.demoCam(S.demo.t, w, h);
+      const img = pctx.createImageData(w, h);
+      FC.renderScene(cam, w, h, img.data, { seed: (S.frame * 7919) | 1 });
+      pctx.putImageData(img, 0, 0);
+      const rect = containRect(w, h); S.rect = rect;
+      const dpr = window.devicePixelRatio || 1;
+      vctx.fillStyle = '#000'; vctx.fillRect(0, 0, viewCv.width, viewCv.height);
+      vctx.imageSmoothingEnabled = true;
+      vctx.drawImage(proc, rect.x * dpr, rect.y * dpr, rect.w * dpr, rect.h * dpr);
+      S.frame++;
+      processFrame(img.data, w, h, cam, 0);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- UI wiring ----------
+  function enterHUD(mode) {
+    S.mode = mode; S.view = null; S.frame = 0;
+    $('start').hidden = true; $('hud').hidden = false;
+    $('modeChip').textContent = mode === 'ar' ? 'AR · true scale' : mode === 'camera' ? 'Camera · estimated scale' : 'Demo · virtual foot';
+    $('ctlCam').hidden = mode !== 'camera';
+    $('ctlDemo').hidden = mode !== 'demo';
+    $('flipRow').hidden = mode !== 'ar';
+    $('statusChip').hidden = true;
+    viewCv.style.display = mode === 'ar' ? 'none' : 'block';
+  }
+  function exitHUD() {
+    S.mode = null;
+    if (CAM.stream) { CAM.stream.getTracks().forEach((t) => t.stop()); CAM.stream = null; cancelAnimationFrame(CAM.raf); }
+    removeEventListener('deviceorientation', onOrient); S.pitchSensor = null;
+    octx.clearRect(0, 0, ov.width, ov.height); vctx.clearRect(0, 0, viewCv.width, viewCv.height);
+    $('hud').hidden = true; $('start').hidden = false; dbgCv.style.display = 'none';
+  }
+  function syncOutputs() {
+    S.settings.height = +$('inHeight').value; $('outHeight').textContent = S.settings.height + ' cm';
+    S.settings.fov = +$('inFov').value; $('outFov').textContent = S.settings.fov + '°';
+    S.settings.pitch = +$('inPitch').value; $('outPitch').textContent = S.settings.pitch + '°';
+    S.demo.t = +$('inOrbit').value;
+    $('outOrbit').textContent = S.demo.t < 0.2 ? 'top' : S.demo.t > 0.8 ? 'side' : 'moving';
+    S.settings.flip = $('inFlip').checked;
+  }
+  for (const id of ['inHeight', 'inFov', 'inPitch', 'inOrbit', 'inFlip']) $(id).addEventListener('input', syncOutputs);
+  $('inOrbit').addEventListener('input', () => { S.demo.auto = false; $('inAuto').checked = false; });
+  $('inAuto').addEventListener('change', (e) => { S.demo.auto = e.target.checked; });
+  $('btnReset').addEventListener('click', () => { S.captured = {}; for (const k in S.trackers) S.trackers[k].clear(); });
+  $('btnExit').addEventListener('click', () => { if (AR.session) AR.session.end(); else exitHUD(); });
+  $('btnAR').addEventListener('click', startAR);
+  $('btnCam').addEventListener('click', startCamera);
+  $('btnDemo').addEventListener('click', startDemo);
+  syncOutputs();
+
+  (async () => {
+    const btn = $('btnAR'), note = $('arNote');
+    let ok = false;
+    try { ok = !!(navigator.xr && (await navigator.xr.isSessionSupported('immersive-ar'))); } catch (e) { ok = false; }
+    if (!window.isSecureContext) note.textContent = 'This page is not on HTTPS, so camera and AR are blocked. Host it over HTTPS (see the readme).';
+    else if (!ok) note.textContent = 'AR is not available in this browser. It needs Chrome on an ARCore-supported Android phone.';
+    btn.disabled = !ok;
+  })();
+
+  window.FootScanApp = { S, startDemo }; // for testing
+})();
+</script>
+</body>
+</html>
